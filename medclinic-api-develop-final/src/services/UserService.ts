@@ -1,70 +1,63 @@
-import { CreateUserDTO } from "../dtos/CreateUserDTO";
+import { logger } from "../config/logger";
 import { toUserResponseDTO, UserResponseDTO } from "../dtos/UserResponseDTO";
 import { UserRole } from "../entities/User";
 import { UserRepository } from "../repositories/UserRepository";
 import { AppError } from "../utils/AppError";
 import { hashPassword } from "../utils/hash";
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
+import { isNonEmptyString, isValidEmail, RequestBody, throwIfErrors } from "../utils/validation";
+import { CreateUserDTO } from "../dtos/CreateUserDTO";
 
 export class UserService {
-  private userRepository: UserRepository
+  private userRepository: UserRepository;
 
   constructor() {
-    this.userRepository = new UserRepository()
+    this.userRepository = new UserRepository();
   }
 
-  async register(data: CreateUserDTO): Promise<UserResponseDTO> {
+  async register(body: RequestBody): Promise<UserResponseDTO> {
+    const data = this.validateRegistrationInput(body);
 
-    this.validateRegistrationInput(data)
-
-    const normalizedEmail = data.email.trim().toLowerCase()
-
-    const emailAlreadyInUse = await this.userRepository.existsByEmail(normalizedEmail);
-
-    if (emailAlreadyInUse) {
-
-      throw new AppError("Este e-mail ja esta cadastrado.", 409)
+    if (await this.userRepository.existsByEmail(data.email)) {
+      throw new AppError("Este e-mail ja esta cadastrado.", 409);
     }
 
-    const hashedPassword = await hashPassword(data.password);
-
     const user = await this.userRepository.create({
-      name: data.name.trim(),
-      email: normalizedEmail,
-      password: hashedPassword,
-      role: data.role ?? UserRole.ATTENDANT,
-    })
+      name: data.name,
+      email: data.email,
+      password: await hashPassword(data.password), // nunca salvamos a senha pura
+      role: UserRole.ATTENDANT,
+    });
 
-    return toUserResponseDTO(user)
+    logger.info("Usuario cadastrado", { userId: user.id, role: user.role });
+    return toUserResponseDTO(user);
   }
 
   async getById(id: string): Promise<UserResponseDTO> {
     const user = await this.userRepository.findById(id);
-
     if (!user) {
       throw new AppError("Usuario nao encontrado.", 404);
     }
-
     return toUserResponseDTO(user);
   }
 
-  private validateRegistrationInput(data: CreateUserDTO): void {
-    if (!data.name || data.name.trim().length < 2) {
-      throw new AppError("O campo 'name' e obrigatorio e deve ter ao menos 2 caracteres.", 400);
-    }
+  private validateRegistrationInput(body: RequestBody): CreateUserDTO {
+    const errors: string[] = [];
 
-    if (!data.email || !EMAIL_REGEX.test(data.email.trim())) {
-      throw new AppError("Informe um e-mail em um formato valido.", 400);
+    if (!isNonEmptyString(body.name, 2)) {
+      errors.push("O campo 'name' e obrigatorio e deve ter ao menos 2 caracteres.");
     }
+    if (!isValidEmail(body.email)) {
+      errors.push("Informe um e-mail em um formato valido.");
+    }
+    if (typeof body.password !== "string" || body.password.length < 6) {
+      errors.push("O campo 'password' e obrigatorio e deve ter ao menos 6 caracteres.");
+    }
+    throwIfErrors(errors);
 
-    if (!data.password || data.password.length < 6) {
-      throw new AppError("O campo 'password' e obrigatorio e deve ter ao menos 6 caracteres.", 400);
-    }
-
-    if (data.role !== undefined && !Object.values(UserRole).includes(data.role)) {
-      throw new AppError("O campo 'role' informado e invalido.", 400);
-    }
+    return {
+      name: String(body.name).trim(),
+      email: String(body.email).trim().toLowerCase(),
+      password: String(body.password),
+    };
   }
 }
