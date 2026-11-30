@@ -10,7 +10,9 @@
     "typeorm": "ts-node ./node_modules/typeorm/cli.js -d src/database/data-source.ts",
     "migration:run": "npm run typeorm -- migration:run",
     "migration:revert": "npm run typeorm -- migration:revert",
-    "migration:generate": "npm run typeorm -- migration:generate"
+    "migration:generate": "npm run typeorm -- migration:generate",
+    "typecheck": "tsc --noEmit",
+    "seed": "ts-node src/database/seeds/seed.ts"
   },
   "keywords": [],
   "author": "",
